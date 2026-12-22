@@ -8,15 +8,17 @@ instead of fixing many coils in a grid.
 
 Two sizes are documented:
 
-| | Prototype v1 | Full desk |
+| | Small design | Full desk |
 | --- | --- | --- |
 | Charging area | 400 × 300 mm | 1200 × 600 mm |
-| Purpose | Prove search + lock + charge | Real desk |
+| Purpose | Design + simulation reference size | Real desk |
 | Gantry | 2 rails + 1 cross rail | Same, longer rails, 2 X motors |
 | Desktop | 5 mm acrylic or plywood sheet | Thin top panel over a hollow frame |
+| Camera | Above the surface, sees the whole charging area | Same, wider field of view |
 
-**Build the prototype first.** Every hard problem (receiver detection,
-coupling through the top, heat, homing repeatability) exists at 40×30 cm.
+> Design + simulation only: not built, not tested on hardware, and no
+> hardware test is planned. Sizes below are design parameters, not a
+> build log.
 
 ## The desktop is the hard constraint
 
@@ -27,7 +29,8 @@ must be thin and non-metallic:
   no thick solid wood over the charging area.
 - Coil-to-panel gap: keep the carriage riding **1–2 mm** under the panel.
 - Phone case: thin cases are fine; metal plates / magnetic rings off-centre
-  can confuse detection — test with your own phone early.
+  can confuse detection and shift the receiver coil away from the
+  phone outline centre the camera reports.
 
 A full desk can cheat: a normal thick desktop with a **thin inlay panel**
 (acrylic/wood veneer over a routed pocket) covering the charging zone, so
@@ -47,12 +50,12 @@ the desk still looks and feels solid.
 ```
 
 - **Y axis**: one stepper drives the cross rail along two side rails
-  (belt or lead screw). Prototype: single motor + belt loop to both sides,
+  (belt or lead screw). Small design: single motor + belt loop to both sides,
   or one lead screw and a free-sliding opposite side.
 - **X axis**: one stepper on the cross rail drives the coil carriage
   left/right with a belt.
 - **Rails**: MGN12 linear rails (smooth, quiet) or 8 mm smooth rods with
-  LM8UU bearings (cheaper). Prototype can use drawer slides for v0.
+  LM8UU bearings (cheaper). Drawer slides are the cheap option.
 - **Motors**: NEMA 17 steppers (42×42 mm). Plenty of torque; run them slow
   and quiet with TMC2209 drivers in StealthChop mode.
 - **Homing**: one microswitch or optical endstop per axis at the (0,0)
@@ -72,36 +75,43 @@ the desk still looks and feels solid.
 
 ## Frame and enclosure
 
-- Prototype: aluminium extrusion (2020) rectangle, acrylic top, open bottom
-  for debugging.
+- Small design: aluminium extrusion (2020) rectangle, acrylic top, open
+  bottom.
 - Full desk: hollow torsion-box top (two thin skins + internal ribs outside
   the charging zone), legs of your choice, electronics bay at the back with
   ventilation slots.
 - Keep metal frame members **outside** the coil travel area where possible;
   metal near the coil detunes it and can heat up (foreign-object effect).
 
-## Detection of "phone placed"
+## Locating the phone: camera + sensor
 
-v1 (prototype): manual trigger — a button or serial command starts the
-search. Simple, debuggable.
+Primary locator is a **camera above the desk**. It sees the phone, computes
+its centre in desk-plane (OXY) coordinates, and sends that one point to the
+firmware; the carriage drives straight under the centre and the Qi
+receiver-detection signal confirms + light-aligns. Design constraints:
 
-v2 options, in order of practicality:
+- The camera must see the whole charging area from above (ceiling, shelf,
+  or a desk-mounted arm), with the desk plane calibrated into millimetre
+  coordinates. A hand, laptop, or book covering the phone means no fix.
+- Frames are processed locally on the camera side; only centre coordinates
+  and a confidence are sent. No image is stored (see safety.md).
+- The camera sees the phone outline, not the receiver coil inside it, so
+  its centre carries error — that is why the Qi signal still confirms.
 
-1. Capacitive touch grid (e.g. MPR121 electrodes under the panel) — detects
-   a hand/phone presence per zone, narrows the search area.
-2. Periodic low-power Qi ping from the parked position only detects phones
-   near park — not enough alone.
-3. Load cells in the desk feet — detects weight change, not position.
+Fallbacks when there is no usable camera fix, in order:
 
-The firmware is written so the trigger source is one function
-(`phonePlacedTrigger()`), easy to swap.
+1. Local spiral around the reported fix, probing with the Qi signal.
+2. Capacitive touch grid (e.g. MPR121 electrodes under the panel) —
+   presence per zone, narrows the sensor search area.
+3. Full serpentine surface scan with the Qi signal.
+4. Manual trigger — a button or serial command (`centre X Y`, then `scan`).
 
 ## Dimensions that matter
 
 - Travel must cover the whole charging area **minus** half the coil width at
   each edge (coil centre range = area − coil diameter).
 - Default firmware geometry: 400×300 mm area, coil centre travel
-  340×240 mm, coarse scan step 30 mm, fine step 5 mm.
+  340×240 mm, coarse scan step 30 mm, light-align grid 4×4 over ±15 mm.
 - Steps/mm depends on your pulleys/screws — set `STEPS_PER_MM_X/Y` in the
   firmware after measuring. GT2 belt + 20-tooth pulley + 1/16 microstepping
   = 80 steps/mm; T8 lead screw (8 mm lead) + 1/16 = 400 steps/mm.

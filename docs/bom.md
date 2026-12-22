@@ -1,10 +1,10 @@
 # Bill of materials
 
 Prices are rough ranges (AliExpress-class sourcing) — check locally; nothing
-here is a quote. Buy the Qi module and ESP32 **first** and bench-test
-receiver detection before ordering mechanics.
+here is a quote. This is a design document: nothing has been bought, built,
+or tested, and no hardware test is planned.
 
-## Prototype v1 (400 × 300 mm charging area)
+## Small design (400 × 300 mm charging area)
 
 | Part | Qty | Notes | Rough cost |
 | --- | --- | --- | --- |
@@ -23,10 +23,12 @@ receiver detection before ordering mechanics.
 | Cable chain 10×15 mm | 1 m | X-axis cable management | $4–8 |
 | Wire, connectors, screws, heat-shrink | — | The usual drawer tax | $5–10 |
 | USB-C Qi receiver pad (only if your phone has no built-in Qi) | 1 | Thin pad that plugs into USB-C and hides inside the phone case; many budget phones (e.g. TECNO SPARK 30 5G) are wired-only and need this or the desk has nothing to charge. 5–10 W class, slower than wired | $3–8 |
-| Optional: MPR121 capacitive touch board | 1 | v2 phone-placement detection | $3–6 |
+| Camera module above the desk (e.g. ESP32-CAM class or USB camera + local processing) | 1 | Sees the phone, sends centre coordinates only; frames processed locally, never stored | $6–15 |
+| Camera mount (arm / shelf / ceiling) | 1 | Must see the whole charging area | $3–10 |
+| Optional: MPR121 capacitive touch board | 1 | Fallback phone-placement detection when the camera has no fix | $3–6 |
 | Optional: 40 mm 12 V fan | 1 | Cavity ventilation | $3–6 |
 
-**Prototype total: roughly $90–170** depending on rails and sourcing.
+**Small-design total: roughly $100–195** depending on rails, camera and sourcing.
 
 ## Full desk (1200 × 600 mm)
 
@@ -40,7 +42,9 @@ Same electronics; changes are mechanical:
 
 ## What NOT to buy
 
-- Qi modules with no accessible status/detection signal — the search is
-  blind without it.
+- Qi modules with no accessible status/detection signal — the sensor
+  half of the hybrid is blind without it.
+- Cloud cameras or anything that uploads frames: coordinates only,
+  processed locally.
 - Metal desktop panels or metal-flake finishes over the charging zone.
 - Oversized motors (NEMA 23): heavier carriage, more noise, no benefit.

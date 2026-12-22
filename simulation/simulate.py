@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
-"""DeskQi search simulator v2 — mirrors the planned modular firmware search logic.
+"""DeskQi simulator v3 — camera + sensor hybrid vs sensor search.
 
 Strategies compared:
+  camera     : PRIMARY. A camera above the desk sees the phone, computes
+               its centre in desk-plane (OXY) coordinates, and the coil
+               drives straight there. The Qi signal confirms and a light
+               4x4-probe alignment settles the last millimetres. A wrong
+               fix falls back to a local spiral, then to zone search.
+  zone       : fallback. Capacitive zone grid prioritises a spiral in the
+               hot zone, serpentine fallback (firmware zonePrioritisedScan)
   serpentine : v1 full-surface coarse scan (baseline)
-  zone       : capacitive zone grid prioritises a spiral in the hot zone,
-               serpentine fallback (firmware zonePrioritisedScan)
   spiral     : expanding spiral from desk centre
 
 Motion time uses the same trapezoidal profile as motion.h (accel-limited,
 not constant speed), probing costs dwell time, and alignment is the
-firmware's score-weighted centroid + pattern-search hill climb over a
-Gaussian coupling field, with optional measurement noise.
+firmware's score-weighted centroid (+ pattern-search hill climb for the
+full align) over a Gaussian coupling field, with optional noise.
 
-This simulates the algorithm, not electromagnetics. Detection radius /
-coupling shape are assumptions to replace with bench measurements.
+This simulates the algorithm, not electromagnetics, and not a camera:
+centre error (sigma), capture latency and detection radius are stated
+assumptions. DeskQi is design + simulation only — not built, not tested
+on hardware, and no hardware test is planned.
 
 Usage:
-    python3 simulate.py --trials 500 --seed 7
-    python3 simulate.py --trials 500 --strategy zone
-    python3 simulate.py --compare --trials 500
-    python3 simulate.py --phone-x 312 --phone-y 148 --strategy zone
+    python3 simulate.py --compare --trials 500 --seed 7
+    python3 simulate.py --trials 500 --strategy camera
+    python3 simulate.py --trials 500 --strategy camera --dwell-s 1.0
+    python3 simulate.py --phone-x 312 --phone-y 148 --strategy camera
 """
 
 import argparse
@@ -35,6 +42,10 @@ DETECT_RADIUS = 28.0       # score>0.35 within ~28 mm (Gaussian sigma)
 PROBE_DWELL_S = 0.15
 SCAN_SPEED, FINE_SPEED, ACCEL = 120.0, 45.0, 350.0
 ZONE_COLS, ZONE_ROWS = 8, 6
+CAMERA_LATENCY_S = 0.8     # capture + detect centre + settle (assumed)
+CAMERA_SIGMA_MM = 10.0     # centre error per axis (assumed; outline != coil)
+LIGHT_RADIUS, LIGHT_STEP = 15.0, 10.0   # 4x4 light-align grid (firmware)
+LOCAL_RADIUS = 120.0       # spiral fallback around a wrong camera fix
 
 
 def move_time(dist, vmax, accel=ACCEL):
@@ -110,6 +121,8 @@ def zone_plan(phone, rng, zone_noise=0.15):
 
 
 def plan_for(strategy, phone, rng):
+    if strategy == "camera":
+        return []  # no scan plan: coordinates come from the camera
     if strategy == "serpentine":
         return serpentine()
     if strategy == "spiral":
@@ -120,8 +133,10 @@ def plan_for(strategy, phone, rng):
 
 
 class Sim:
-    def __init__(self, phone, strategy, rng, noise=0.03):
+    def __init__(self, phone, strategy, rng, noise=0.03,
+                 camera_sigma=CAMERA_SIGMA_MM):
         self.phone, self.rng, self.noise = phone, rng, noise
+        self.camera_sigma = camera_sigma
         self.plan = plan_for(strategy, phone, rng)
         self.pos = (0.0, 0.0)
         self.time_s = 0.0
@@ -173,6 +188,42 @@ class Sim:
         self.move(best, FINE_SPEED)
         return best
 
+    def align_light(self, centre):
+        """Camera-path alignment: 4x4 probes + centroid, no hill climb.
+        Mirrors firmware lightAlignAndCharge / lightAlignPlan."""
+        samples = []
+        for dy in frange(-LIGHT_RADIUS, LIGHT_RADIUS, LIGHT_STEP):
+            for dx in frange(-LIGHT_RADIUS, LIGHT_RADIUS, LIGHT_STEP):
+                p = self.move((centre[0] + dx, centre[1] + dy), FINE_SPEED)
+                samples.append((p, self.probe_score()))
+        sw = sum(s * s for _, s in samples if s >= 0.05)
+        if sw <= 0:
+            return None
+        cx = sum(s * s * p[0] for p, s in samples if s >= 0.05) / sw
+        cy = sum(s * s * p[1] for p, s in samples if s >= 0.05) / sw
+        return self.move((cx, cy), FINE_SPEED)
+
+    def search_camera(self):
+        """Camera + sensor hybrid, mirroring firmware tryCameraLocate:
+        centre coordinates -> drive straight there -> Qi confirm ->
+        light align. Wrong fix -> local spiral -> zone search."""
+        self.time_s += CAMERA_LATENCY_S
+        est = (self.phone[0] + self.rng.gauss(0, self.camera_sigma),
+               self.phone[1] + self.rng.gauss(0, self.camera_sigma))
+        est = self.move(est)
+        if self.probe_score() >= 0.35:
+            locked = self.align_light(est)
+            if locked:
+                return locked
+        for p in spiral(est, SCAN_STEP, LOCAL_RADIUS):
+            self.move(p)
+            if self.probe_score() >= 0.35 and self.probe_score() >= 0.35:
+                locked = self.align_light(p)
+                if locked:
+                    return locked
+        self.plan = zone_plan(self.phone, self.rng)
+        return self.search()
+
     def search(self):
         for p in self.plan:
             self.move(p)
@@ -186,13 +237,16 @@ class Sim:
         return None
 
 
-def run_trials(strategy, trials, seed):
-    rng = random.Random(seed)
+def run_trials(strategy, trials, seed, camera_sigma=CAMERA_SIGMA_MM):
+    # Paired trials: every strategy faces the same phone positions.
+    phone_rng = random.Random(seed)
+    phones = [(phone_rng.uniform(0, TRAVEL_X), phone_rng.uniform(0, TRAVEL_Y))
+              for _ in range(trials)]
     found, times, errors, probes = 0, [], [], []
-    for _ in range(trials):
-        phone = (rng.uniform(0, TRAVEL_X), rng.uniform(0, TRAVEL_Y))
-        sim = Sim(phone, strategy, rng)
-        locked = sim.search()
+    for i, phone in enumerate(phones):
+        sim = Sim(phone, strategy, random.Random(seed * 100000 + i),
+                  camera_sigma=camera_sigma)
+        locked = sim.search_camera() if strategy == "camera" else sim.search()
         if locked:
             found += 1
             times.append(sim.time_s)
@@ -201,8 +255,9 @@ def run_trials(strategy, trials, seed):
     return found, times, errors, probes
 
 
-def summarise(strategy, trials, seed):
-    found, times, errors, probes = run_trials(strategy, trials, seed)
+def summarise(strategy, trials, seed, camera_sigma=CAMERA_SIGMA_MM):
+    found, times, errors, probes = run_trials(strategy, trials, seed,
+                                              camera_sigma)
     print(f"strategy        : {strategy}")
     print(f"found           : {found}/{trials}")
     if times:
@@ -216,29 +271,39 @@ def summarise(strategy, trials, seed):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="DeskQi search simulator v2")
+    global PROBE_DWELL_S
+    p = argparse.ArgumentParser(description="DeskQi simulator v3 (camera + sensor)")
     p.add_argument("--phone-x", type=float, default=210.0)
     p.add_argument("--phone-y", type=float, default=130.0)
-    p.add_argument("--strategy", choices=["serpentine", "zone", "spiral"],
-                   default="serpentine")
+    p.add_argument("--strategy",
+                   choices=["camera", "serpentine", "zone", "spiral"],
+                   default="camera")
+    p.add_argument("--camera-sigma", type=float, default=CAMERA_SIGMA_MM,
+                   help="camera centre error per axis, mm (assumed)")
+    p.add_argument("--dwell-s", type=float, default=PROBE_DWELL_S,
+                   help="Qi probe dwell per point, seconds (assumed)")
     p.add_argument("--compare", action="store_true",
                    help="run all strategies on the same trial set")
     p.add_argument("--trials", type=int, default=1)
     p.add_argument("--seed", type=int, default=7)
     args = p.parse_args(argv)
+    PROBE_DWELL_S = args.dwell_s
 
     if args.compare:
         ok = True
-        for s in ["serpentine", "spiral", "zone"]:
-            ok = summarise(s, max(args.trials, 100), args.seed) and ok
+        for s in ["camera", "zone", "serpentine", "spiral"]:
+            ok = summarise(s, max(args.trials, 100), args.seed,
+                           args.camera_sigma) and ok
             print()
         return 0 if ok else 1
     if args.trials > 1:
-        return 0 if summarise(args.strategy, args.trials, args.seed) else 1
+        return 0 if summarise(args.strategy, args.trials, args.seed,
+                              args.camera_sigma) else 1
 
     rng = random.Random(args.seed)
-    sim = Sim((args.phone_x, args.phone_y), args.strategy, rng)
-    locked = sim.search()
+    sim = Sim((args.phone_x, args.phone_y), args.strategy, rng,
+              camera_sigma=args.camera_sigma)
+    locked = sim.search_camera() if args.strategy == "camera" else sim.search()
     print(f"phone at        : ({args.phone_x:.0f}, {args.phone_y:.0f}) mm")
     print(f"strategy        : {args.strategy}")
     if locked:

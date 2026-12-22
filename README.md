@@ -1,9 +1,12 @@
 # DeskQi — the desk that charges your phone anywhere
 
-> **Status: concept + design + firmware draft + simulator. Not built, not
-> tested on hardware yet.** Nothing here claims measured charging
-> performance. This project is published in stages: one addition at a time,
-> with the plan and progress below kept honest and up to date.
+> **Status: concept + design + firmware draft + simulator. Design and
+> simulation only: not built, not tested on hardware, and no hardware
+> test is planned.** There is no budget for building or testing this, so
+> nothing here claims measured charging performance — every number below
+> is from simulation, with its assumptions stated. This project is
+> published in stages: one addition at a time, with the plan and progress
+> below kept honest and up to date.
 
 ## Progress
 
@@ -14,13 +17,16 @@ DeskQi overall   ██████░░░░░░░░░░░░░░  3
 | Stage | State |
 | --- | --- |
 | 1. Concept, mechanical design, BOM, wiring, safety notes | ✅ Published |
-| 2. Simple ESP32 firmware draft (homing, scan, lock, thermal cutoff) | ✅ Published |
-| 3. Search simulator v2 — zone-prioritised strategy | ✅ Published (this round) |
-| 4. Modular firmware (motion, search, alignment, safety, calibration, CLI) | ⏳ Next additions |
+| 2. Simple ESP32 firmware draft (homing, camera centre, light align, scan fallback, thermal cutoff) | ✅ Published |
+| 3. Simulator v3 — camera + sensor hybrid vs sensor search | ✅ Published (this round) |
+| 4. Modular firmware (camera, motion, search, alignment, safety, calibration, CLI) | ⏳ Next additions |
 | 5. Host test suite for the firmware logic | ⏳ Planned |
-| 6. Bench test: one Qi module + ESP32, receiver detection verified | ⏳ Planned |
-| 7. 40×30 cm prototype gantry, phone found and charged, timings measured | ⏳ Planned |
-| 8. Full-size desk version | ⏳ Planned |
+| 6. Camera centre-estimation design (desk-plane calibration, privacy) | ⏳ Planned |
+| 7. Concept renders | ⏳ Planned |
+| 8. Full-size desk design | ⏳ Planned |
+
+No stage builds or tests hardware: that is a deliberate, stated limit of
+this project, not a step that is coming later.
 
 ## The idea
 
@@ -30,20 +36,34 @@ under the desktop on a two-axis (XY) gantry**. You drop your phone anywhere
 on the desk, the desk finds it, slides the coil underneath it, and charging
 starts — no pad, no alignment, no cable.
 
+**How it finds the phone — camera + sensor hybrid.** A camera above the
+desk sees the phone and computes its centre in desk-plane coordinates
+(the desk is a numbered OXY plane, in millimetres). The motors drive the
+coil straight to those coordinates, so it ends up exactly under the
+phone's centre. Then the sensor half takes over: the Qi module's
+receiver-detection signal confirms a receiver is really there and a light
+fine-tune settles the last few millimetres — the camera sees the phone's
+outline, not the receiver coil inside it, so the Qi signal gets the final
+say. If the camera fix is wrong or missing, the desk falls back to
+searching with the Qi signal (capacitive-zone prioritised, then a full
+surface scan).
+
 The concept is inspired by the "AirPower" idea Apple explored and abandoned,
 and by HTX Studio's AirDesk build, which proved a moving-coil desk is
-possible. DeskQi is an open, documented, buildable take on that idea,
-starting from a small prototype you can actually finish.
+possible. DeskQi is an open, documented take on that idea.
 
 ## How it works (30 seconds)
 
-1. **Detect** — a grid of capacitive touch zones under the desktop (or a
-   manual trigger in v1) notices a phone was placed on the surface.
-2. **Search** — the ESP32 drives two stepper motors that sweep the Qi coil
-   carriage across the desk area, zone by zone, coarse to fine.
-3. **Lock** — at each candidate point the Qi module pings; when the phone's
-   receiver answers, the carriage fine-tunes around that point for the
-   strongest coupling, then stops.
+1. **See** — the camera above the desk detects the phone and computes its
+   centre coordinates (x, y) in the desk plane. Frames are processed
+   locally on the camera side; only the centre coordinates are sent, no
+   image is stored.
+2. **Drive** — the ESP32 drives two stepper motors that move the Qi coil
+   carriage directly under the reported centre. No scanning.
+3. **Confirm + light-align** — the Qi module pings; when the phone's
+   receiver answers, the carriage probes a small 4×4 grid around the
+   centre and settles on the strongest coupling. If nothing answers, it
+   spirals locally around the fix, then falls back to a sensor search.
 4. **Charge** — the Qi transmitter stays enabled under the phone. A
    temperature sensor watches the coil; if it gets too hot, charging pauses.
 5. **Release** — when the phone is lifted (coupling lost), the carriage
@@ -55,53 +75,71 @@ Full explanation: [docs/how-it-works.md](docs/how-it-works.md)
 
 | Path | What it is |
 | --- | --- |
-| `docs/design.md` | Mechanical design: dimensions, gantry, materials, desktop constraints |
-| `docs/how-it-works.md` | The search algorithm and system behaviour, step by step |
-| `docs/bom.md` | Bill of materials for the 40×30 cm prototype and the full desk |
+| `docs/design.md` | Mechanical design: dimensions, gantry, materials, desktop constraints, camera placement |
+| `docs/how-it-works.md` | The camera + sensor algorithm and system behaviour, step by step |
+| `docs/bom.md` | Bill of materials for the 40×30 cm design and the full desk |
 | `docs/wiring.md` | Pin map and wiring between ESP32, drivers, motors, Qi module, sensors |
-| `docs/safety.md` | Heat, foreign objects, power and mechanical safety rules |
-| `firmware/airdesk/airdesk.ino` | Simple ESP32 Arduino firmware draft (folder rename pending) |
-| `simulation/simulate.py` | Search simulator v2: serpentine vs spiral vs zone strategies |
+| `docs/safety.md` | Heat, foreign objects, power, mechanical and camera-privacy rules |
+| `firmware/deskqi/deskqi.ino` | Simple ESP32 Arduino firmware draft (camera centre + light align + scan fallback) |
+| `simulation/simulate.py` | Simulator v3: camera + light align vs zone vs serpentine vs spiral |
 
-## This round's addition: simulator v2
+## This round's addition: simulator v3 (camera + sensor)
 
-The simulator now compares three search strategies on the same trial set.
-The new **zone** strategy uses the capacitive touch grid to start searching
-where the phone most likely is, instead of sweeping the whole desk.
+The simulator now models the hybrid: camera centre coordinates (assumed
+0.8 s capture latency, 10 mm centre error per axis) → drive straight
+there → Qi confirm → light 4×4-probe alignment, with local-spiral and
+zone-search fallbacks. All strategies face the same 500 random phone
+positions (paired trials, seed 7, assumed 28 mm detection radius —
+simulation only, not hardware):
 
 ```bash
-python3 simulation/simulate.py --compare --trials 200 --seed 7
-python3 simulation/simulate.py --strategy zone --phone-x 312 --phone-y 148
+python3 simulation/simulate.py --compare --trials 500 --seed 7
+python3 simulation/simulate.py --strategy camera --phone-x 312 --phone-y 148
+python3 simulation/simulate.py --compare --trials 500 --seed 7 --dwell-s 1.0
 ```
 
-Measured in simulation (200 random phone positions, seed 7, assumed 28 mm
-detection radius — simulation only, not hardware):
-
-| Strategy | Found | Mean search | Worst | Mean align error |
+| Strategy | Found | Mean time | Worst | Mean align error |
 | --- | --- | --- | --- | --- |
-| Serpentine | 200/200 | 79.3 s | 118.8 s | 3.1 mm |
-| Spiral | 200/200 | 72.2 s | 119.2 s | 3.2 mm |
-| **Zone** | **200/200** | **43.9 s** | **56.7 s** | 3.4 mm |
+| **Camera + light align** | **500/500** | **13.2 s** | 18.1 s | 6.4 mm |
+| Zone sensor search | 500/500 | 43.8 s | 53.3 s | 3.4 mm |
+| Serpentine scan | 500/500 | 75.6 s | 120.5 s | 3.3 mm |
+| Spiral scan | 500/500 | 75.0 s | 121.5 s | 3.5 mm |
 
-Zone search is about 1.8× faster on average. Search speed is still the
-known weak point; the bench test will show what real detection looks like.
+Camera + light align is about **3.3× faster** than the best sensor-only
+search, at the cost of alignment accuracy (6.4 mm vs 3.4 mm mean error —
+the light align probes less, on purpose). The gap widens if Qi detection
+is slow: with a 1.0 s probe dwell instead of 0.15 s, camera + light align
+takes 27.7 s against 100.0 s for zone search, because it probes ~17 times
+instead of ~66. The sensitive assumption is the camera's centre error:
+the camera sees the phone outline, not the receiver coil inside it.
 
 ## Roadmap — one addition at a time
 
 - [x] Concept, mechanical design, BOM, wiring plan, safety notes
-- [x] Simple firmware draft (homing, scan, lock, thermal cutoff, serial commands)
-- [x] Simulator v2 with zone-prioritised search ← **this round**
-- [ ] Modular firmware core (types, config, motion planner)
+- [x] Simple firmware draft (homing, camera centre, light align, scan fallback, thermal cutoff, serial commands)
+- [x] Simulator v3 with camera + sensor hybrid ← **this round**
+- [ ] Modular firmware core (types, config, camera fix, motion planner)
 - [ ] Search + alignment modules matching the simulator strategies
 - [ ] Safety monitors + calibration + serial CLI
 - [ ] Host test suite (firmware logic vs fake HAL)
+- [ ] Camera centre-estimation design (calibration, occlusion, privacy)
 - [ ] Concept renders
-- [ ] Bench test: Qi receiver detection signal verified on real hardware
-- [ ] 40×30 cm prototype built, phone found and charged, timings measured
-- [ ] Full-size desk version
+- [ ] Full-size desk design
+
+Building or hardware-testing any of this is **not** on the roadmap.
 
 ## Honest limitations
 
+- **Design + simulation only.** Not built, not tested on hardware, and no
+  hardware test is planned — there is no budget for it. Timings, detection
+  behaviour and charging performance are simulated under stated
+  assumptions, not measured.
+- The camera must see the desk surface from above, and it sees the phone's
+  outline, not the receiver coil inside it — centre error is the main
+  accuracy limit, which is why the Qi signal confirms and light-aligns.
+  A hand or laptop covering the phone means no fix and a sensor-search
+  fallback. Frames are processed locally and only coordinates are sent;
+  see [docs/safety.md](docs/safety.md) for the privacy rules.
 - Your phone must support Qi wireless charging. Many budget phones do not
   (for example the TECNO SPARK 30 5G is wired-only, 18 W USB-C). For those,
   add a thin **USB-C Qi receiver pad**: it plugs into the phone's USB-C port
@@ -113,9 +151,9 @@ known weak point; the bench test will show what real detection looks like.
 - The desktop above the coil must be thin (≤ ~5 mm of wood/plastic/acrylic)
   and non-metallic, or coupling collapses.
 - One coil = one phone at a time. Multi-phone needs multiple carriages.
-- Search takes tens of seconds in simulation, not instant. That is the
-  trade for "anywhere".
-- This is a hobby prototype design, not a certified product. Read
+- Even with the camera, locating takes seconds in simulation, not instant.
+  That is the trade for "anywhere".
+- This is a hobby design, not a certified product. Read
   [docs/safety.md](docs/safety.md) before powering anything.
 
 ## License

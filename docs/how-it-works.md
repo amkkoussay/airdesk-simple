@@ -1,4 +1,4 @@
-# How AirDesk works
+# How DeskQi works
 
 ## The problem with fixed wireless chargers
 
@@ -8,7 +8,7 @@ roughly aligned. Fixed pads solve this by making **you** do the alignment.
 Grid-of-coils desks solve it with dozens of coils, most of them idle, all of
 them heating and interfering.
 
-AirDesk's answer: **one coil that comes to the phone.**
+DeskQi's answer: **one coil that comes to the phone.**
 
 ## System states
 
@@ -62,7 +62,7 @@ Carriage returns home, module off, drivers disabled.
 ## Why not just use magnets (MagSafe-style)?
 
 Magnetic alignment needs the phone to have the magnet ring and still fixes
-the charging spot. AirDesk works with any Qi phone, anywhere on the surface.
+the charging spot. DeskQi works with any Qi phone, anywhere on the surface.
 The trade: search takes a few seconds and there's a mechanism to build.
 
 ## The simulator

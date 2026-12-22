@@ -1,160 +1,255 @@
 #!/usr/bin/env python3
-"""AirDesk search-algorithm simulator.
+"""DeskQi search simulator v2 — mirrors the planned modular firmware search logic.
 
-Models the firmware's strategy on the 400x300 mm prototype area:
-serpentine coarse scan (30 mm grid), Qi receiver detection within a
-coupling radius, then fine-tune over a small grid and settle on the
-centre of the detecting region.
+Strategies compared:
+  serpentine : v1 full-surface coarse scan (baseline)
+  zone       : capacitive zone grid prioritises a spiral in the hot zone,
+               serpentine fallback (firmware zonePrioritisedScan)
+  spiral     : expanding spiral from desk centre
 
-This simulates the *algorithm*, not electromagnetics. Detection radius
-is an assumption to replace with bench measurements.
+Motion time uses the same trapezoidal profile as motion.h (accel-limited,
+not constant speed), probing costs dwell time, and alignment is the
+firmware's score-weighted centroid + pattern-search hill climb over a
+Gaussian coupling field, with optional measurement noise.
+
+This simulates the algorithm, not electromagnetics. Detection radius /
+coupling shape are assumptions to replace with bench measurements.
 
 Usage:
-    python3 simulate.py
-    python3 simulate.py --phone-x 312 --phone-y 148
-    python3 simulate.py --random --seed 7
-    python3 simulate.py --scan-step 20 --detect-radius 25
+    python3 simulate.py --trials 500 --seed 7
+    python3 simulate.py --trials 500 --strategy zone
+    python3 simulate.py --compare --trials 500
+    python3 simulate.py --phone-x 312 --phone-y 148 --strategy zone
 """
 
 import argparse
 import math
 import random
+import statistics
 import sys
 
-# Geometry mirrors firmware/airdesk/airdesk.ino
-TRAVEL_X_MM = 340.0
-TRAVEL_Y_MM = 240.0
-SCAN_STEP_MM = 30.0
-FINE_STEP_MM = 10.0       # firmware probes every FINE_STEP*2 in fine grid
-FINE_RADIUS_MM = 30.0
-DETECT_RADIUS_MM = 28.0   # assumption: receiver answers within this range
+TRAVEL_X, TRAVEL_Y = 340.0, 240.0
+SCAN_STEP = 30.0
+FINE_RADIUS, FINE_STEP = 32.0, 12.0
+DETECT_RADIUS = 28.0       # score>0.35 within ~28 mm (Gaussian sigma)
 PROBE_DWELL_S = 0.15
-TRAVEL_SPEED_MM_S = 120.0
+SCAN_SPEED, FINE_SPEED, ACCEL = 120.0, 45.0, 350.0
+ZONE_COLS, ZONE_ROWS = 8, 6
+
+
+def move_time(dist, vmax, accel=ACCEL):
+    """Trapezoidal profile duration, same math as motion.h planMove."""
+    if dist <= 0:
+        return 0.0
+    t_acc = vmax / accel
+    if accel * t_acc * t_acc >= dist:      # triangular
+        return 2 * math.sqrt(dist / accel)
+    return 2 * t_acc + (dist - accel * t_acc * t_acc) / vmax
+
+
+def coupling(coil, phone, radius=DETECT_RADIUS):
+    q = math.dist(coil, phone) / radius
+    return math.exp(-q * q)
+
+
+def serpentine(step=SCAN_STEP):
+    pts, ltr = [], True
+    y = 0.0
+    while y <= TRAVEL_Y + 1e-9:
+        xs = [min(x, TRAVEL_X) for x in frange(0, TRAVEL_X, step)] if ltr \
+            else [max(x, 0.0) for x in frange(TRAVEL_X, 0, -step)]
+        pts += [(x, min(y, TRAVEL_Y)) for x in xs]
+        ltr = not ltr
+        y += step
+    return pts
 
 
 def frange(start, stop, step):
-    """Inclusive float range that tolerates direction."""
-    values = []
-    x = start
-    if step > 0:
-        while x <= stop + 1e-9:
-            values.append(round(x, 6))
-            x += step
-    else:
-        while x >= stop - 1e-9:
-            values.append(round(x, 6))
-            x += step
-    return values
+    out, x = [], start
+    while (x <= stop + 1e-9) if step > 0 else (x >= stop - 1e-9):
+        out.append(round(x, 6))
+        x += step
+    return out
+
+
+def spiral(centre, step, max_r):
+    def clamp(p):
+        return (min(max(p[0], 0), TRAVEL_X), min(max(p[1], 0), TRAVEL_Y))
+    pts = [clamp(centre)]
+    dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+    p, leg, d = centre, 1, 0
+    while leg * step <= max_r * 2:
+        for _ in range(2):
+            for _ in range(leg):
+                p = (p[0] + dirs[d][0] * step, p[1] + dirs[d][1] * step)
+                if math.dist(p, centre) <= max_r:
+                    pts.append(clamp(p))
+            d = (d + 1) % 4
+        leg += 1
+    return pts
+
+
+def zone_plan(phone, rng, zone_noise=0.15):
+    """Simulate capacitive zones: true zone scores ~0.9, neighbours leak,
+    noise added; firmware then spirals hot zones hottest-first."""
+    scores = []
+    for r in range(ZONE_ROWS):
+        for c in range(ZONE_COLS):
+            centre = ((c + .5) * TRAVEL_X / ZONE_COLS,
+                      (r + .5) * TRAVEL_Y / ZONE_ROWS)
+            d = math.dist(centre, phone)
+            base = math.exp(-(d / 55.0) ** 2)
+            scores.append((base + rng.gauss(0, zone_noise), centre))
+    hot = sorted([s for s in scores if s[0] >= 0.45], reverse=True)
+    zw, zh = TRAVEL_X / ZONE_COLS, TRAVEL_Y / ZONE_ROWS
+    zone_r = 0.75 * math.hypot(zw, zh)
+    pts = []
+    for _, centre in hot:
+        pts += spiral(centre, SCAN_STEP, zone_r)
+    return pts + serpentine()
+
+
+def plan_for(strategy, phone, rng):
+    if strategy == "serpentine":
+        return serpentine()
+    if strategy == "spiral":
+        return spiral((TRAVEL_X / 2, TRAVEL_Y / 2), SCAN_STEP, 220)
+    if strategy == "zone":
+        return zone_plan(phone, rng)
+    raise ValueError(strategy)
 
 
 class Sim:
-    def __init__(self, phone_x, phone_y, scan_step, detect_radius):
-        self.phone = (phone_x, phone_y)
-        self.scan_step = scan_step
-        self.detect_radius = detect_radius
+    def __init__(self, phone, strategy, rng, noise=0.03):
+        self.phone, self.rng, self.noise = phone, rng, noise
+        self.plan = plan_for(strategy, phone, rng)
         self.pos = (0.0, 0.0)
-        self.travel_mm = 0.0
+        self.time_s = 0.0
         self.probes = 0
+        self.travel_mm = 0.0
 
-    def move_to(self, x, y):
-        x = min(max(x, 0.0), TRAVEL_X_MM)
-        y = min(max(y, 0.0), TRAVEL_Y_MM)
-        self.travel_mm += math.dist(self.pos, (x, y))
-        self.pos = (x, y)
-        return x, y
+    def move(self, p, speed=SCAN_SPEED):
+        p = (min(max(p[0], 0), TRAVEL_X), min(max(p[1], 0), TRAVEL_Y))
+        d = math.dist(self.pos, p)
+        self.travel_mm += d
+        self.time_s += move_time(d, speed)
+        self.pos = p
+        return p
 
-    def probe(self):
+    def probe_score(self):
         self.probes += 1
-        return math.dist(self.pos, self.phone) <= self.detect_radius
+        self.time_s += PROBE_DWELL_S
+        s = coupling(self.pos, self.phone)
+        if self.noise:
+            s += self.rng.gauss(0, self.noise)
+        return max(0.0, min(1.0, s))
 
-    def fine_tune(self, hit_x, hit_y):
-        hits = []
-        for dy in frange(-FINE_RADIUS_MM, FINE_RADIUS_MM, FINE_STEP_MM):
-            for dx in frange(-FINE_RADIUS_MM, FINE_RADIUS_MM, FINE_STEP_MM):
-                x, y = self.move_to(hit_x + dx, hit_y + dy)
-                if self.probe():
-                    hits.append((x, y))
-        if not hits:
+    def align(self, hit):
+        samples = []
+        for dy in frange(-FINE_RADIUS, FINE_RADIUS, FINE_STEP):
+            for dx in frange(-FINE_RADIUS, FINE_RADIUS, FINE_STEP):
+                p = self.move((hit[0] + dx, hit[1] + dy), FINE_SPEED)
+                samples.append((p, self.probe_score()))
+        sw = sum(s * s for _, s in samples if s >= 0.05)
+        if sw <= 0:
             return None
-        cx = sum(h[0] for h in hits) / len(hits)
-        cy = sum(h[1] for h in hits) / len(hits)
-        self.move_to(cx, cy)
-        return cx, cy
+        cx = sum(s * s * p[0] for p, s in samples if s >= 0.05) / sw
+        cy = sum(s * s * p[1] for p, s in samples if s >= 0.05) / sw
+        # Pattern-search hill climb (firmware align.h).
+        best, best_s = (cx, cy), coupling((cx, cy), self.phone)
+        self.move(best, FINE_SPEED)
+        step = 10.0
+        while step >= 1.5:
+            improved = False
+            for dx, dy in [(1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)]:
+                cand = self.move((best[0] + dx * step, best[1] + dy * step),
+                                 FINE_SPEED)
+                s = self.probe_score()
+                if s > best_s + 1e-4:
+                    best, best_s, improved = cand, s, True
+                    break
+            if not improved:
+                step *= 0.5
+        self.move(best, FINE_SPEED)
+        return best
 
     def search(self):
-        left_to_right = True
-        for y in frange(0, TRAVEL_Y_MM, self.scan_step):
-            xs = frange(0, TRAVEL_X_MM, self.scan_step) if left_to_right \
-                else frange(TRAVEL_X_MM, 0, -self.scan_step)
-            for x in xs:
-                self.move_to(x, y)
-                if self.probe():
-                    locked = self.fine_tune(x, y)
-                    if locked:
-                        return locked
-            left_to_right = not left_to_right
+        for p in self.plan:
+            self.move(p)
+            if self.probe_score() >= 0.35:
+                # Firmware confirms with a second probe.
+                if self.probe_score() < 0.35:
+                    continue
+                locked = self.align(p)
+                if locked:
+                    return locked
         return None
 
-    def report(self, locked):
-        travel_s = self.travel_mm / TRAVEL_SPEED_MM_S
-        probe_s = self.probes * PROBE_DWELL_S
-        print(f"phone at        : ({self.phone[0]:.0f}, {self.phone[1]:.0f}) mm")
+
+def run_trials(strategy, trials, seed):
+    rng = random.Random(seed)
+    found, times, errors, probes = 0, [], [], []
+    for _ in range(trials):
+        phone = (rng.uniform(0, TRAVEL_X), rng.uniform(0, TRAVEL_Y))
+        sim = Sim(phone, strategy, rng)
+        locked = sim.search()
         if locked:
-            err = math.dist(locked, self.phone)
-            print(f"locked at       : ({locked[0]:.1f}, {locked[1]:.1f}) mm")
-            print(f"alignment error : {err:.1f} mm")
-        else:
-            print("locked at       : NOT FOUND")
-        print(f"probes          : {self.probes}")
-        print(f"travel          : {self.travel_mm:.0f} mm")
-        print(f"estimated time  : {travel_s + probe_s:.1f} s "
-              f"(travel {travel_s:.1f} s + probing {probe_s:.1f} s)")
-        return locked is not None
+            found += 1
+            times.append(sim.time_s)
+            errors.append(math.dist(locked, phone))
+            probes.append(sim.probes)
+    return found, times, errors, probes
+
+
+def summarise(strategy, trials, seed):
+    found, times, errors, probes = run_trials(strategy, trials, seed)
+    print(f"strategy        : {strategy}")
+    print(f"found           : {found}/{trials}")
+    if times:
+        print(f"search time     : mean {statistics.mean(times):.1f} s, "
+              f"median {statistics.median(times):.1f} s, "
+              f"worst {max(times):.1f} s")
+        print(f"align error     : mean {statistics.mean(errors):.1f} mm, "
+              f"worst {max(errors):.1f} mm")
+        print(f"probes          : mean {statistics.mean(probes):.0f}")
+    return found == trials
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(description="DeskQi search simulator v2")
     p.add_argument("--phone-x", type=float, default=210.0)
     p.add_argument("--phone-y", type=float, default=130.0)
-    p.add_argument("--random", action="store_true", help="random phone position")
-    p.add_argument("--seed", type=int, default=None)
-    p.add_argument("--scan-step", type=float, default=SCAN_STEP_MM)
-    p.add_argument("--detect-radius", type=float, default=DETECT_RADIUS_MM)
-    p.add_argument("--trials", type=int, default=1,
-                   help="run N random trials and summarise (implies --random)")
+    p.add_argument("--strategy", choices=["serpentine", "zone", "spiral"],
+                   default="serpentine")
+    p.add_argument("--compare", action="store_true",
+                   help="run all strategies on the same trial set")
+    p.add_argument("--trials", type=int, default=1)
+    p.add_argument("--seed", type=int, default=7)
     args = p.parse_args(argv)
 
-    rng = random.Random(args.seed)
-
+    if args.compare:
+        ok = True
+        for s in ["serpentine", "spiral", "zone"]:
+            ok = summarise(s, max(args.trials, 100), args.seed) and ok
+            print()
+        return 0 if ok else 1
     if args.trials > 1:
-        found = 0
-        times, errors = [], []
-        for _ in range(args.trials):
-            sim = Sim(rng.uniform(0, TRAVEL_X_MM), rng.uniform(0, TRAVEL_Y_MM),
-                      args.scan_step, args.detect_radius)
-            locked = sim.search()
-            if locked:
-                found += 1
-                times.append(sim.travel_mm / TRAVEL_SPEED_MM_S
-                             + sim.probes * PROBE_DWELL_S)
-                errors.append(math.dist(locked, sim.phone))
-        print(f"trials          : {args.trials}")
-        print(f"found           : {found}/{args.trials}")
-        if times:
-            print(f"mean search time: {sum(times)/len(times):.1f} s "
-                  f"(worst {max(times):.1f} s)")
-            print(f"mean align error: {sum(errors)/len(errors):.1f} mm "
-                  f"(worst {max(errors):.1f} mm)")
-        return 0 if found == args.trials else 1
+        return 0 if summarise(args.strategy, args.trials, args.seed) else 1
 
-    if args.random:
-        args.phone_x = rng.uniform(0, TRAVEL_X_MM)
-        args.phone_y = rng.uniform(0, TRAVEL_Y_MM)
-
-    sim = Sim(args.phone_x, args.phone_y, args.scan_step, args.detect_radius)
+    rng = random.Random(args.seed)
+    sim = Sim((args.phone_x, args.phone_y), args.strategy, rng)
     locked = sim.search()
-    ok = sim.report(locked)
-    return 0 if ok else 1
+    print(f"phone at        : ({args.phone_x:.0f}, {args.phone_y:.0f}) mm")
+    print(f"strategy        : {args.strategy}")
+    if locked:
+        print(f"locked at       : ({locked[0]:.1f}, {locked[1]:.1f}) mm")
+        print(f"alignment error : {math.dist(locked, sim.phone):.1f} mm")
+    else:
+        print("locked at       : NOT FOUND")
+    print(f"probes          : {sim.probes}")
+    print(f"travel          : {sim.travel_mm:.0f} mm")
+    print(f"estimated time  : {sim.time_s:.1f} s")
+    return 0 if locked else 1
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Safety
 
-AirDesk puts a power transmitter and moving machinery inside furniture.
+DeskQi puts a power transmitter and moving machinery inside furniture.
 Treat it like the electrical/mechanical device it is.
 
 ## Heat (the main risk)

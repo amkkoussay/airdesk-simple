@@ -1,4 +1,4 @@
-# AirDesk — mechanical design
+# DeskQi — mechanical design
 
 ## Design goal
 

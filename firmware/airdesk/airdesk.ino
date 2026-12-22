@@ -1,5 +1,5 @@
 /*
- * AirDesk firmware — ESP32 (Arduino core)
+ * DeskQi firmware — ESP32 (Arduino core)
  * ---------------------------------------
  * A Qi charging coil on an XY gantry under a desktop. On trigger, the coil
  * scans the surface, finds the phone by the Qi module's receiver-detection
@@ -296,7 +296,7 @@ void setup() {
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   driversEnable(false);
   qiEnable(false);
-  Serial.println("AirDesk firmware (prototype draft, untested on hardware)");
+  Serial.println("DeskQi firmware (prototype draft, untested on hardware)");
   Serial.println("commands: home scan move X Y qi on|off status stop park");
 }
 

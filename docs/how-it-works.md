@@ -22,8 +22,10 @@ answer. So DeskQi does not search first. It looks:
 
 1. **Camera + PC (coordinates).** A camera above the desk sees the phone.
    A weak PC (8 GB RAM is plenty) does all the processing and
-   decision-making, like a small server for the desk: it detects the
-   phone, tells it apart from a hand or a laptop, averages several
+   decision-making, like a small server for the desk: it receives JSON
+   detections from a builder-supplied detector model (telling the phone
+   apart from a hand or a laptop is that detector's job — an assumption
+   in its output, not something this project demonstrates), averages several
    frames until the fix is stable, and computes the centre in desk-plane
    coordinates. The desk surface is a numbered OXY plane (origin at the
    home corner, millimetres), so the PC sends the ESP32 one point:

@@ -51,11 +51,15 @@ coil inside it, so the Qi signal gets the final say. If the camera fix
 is wrong or missing, the desk falls back to searching with the Qi
 signal (capacitive-zone prioritised, then a full surface scan).
 The PC is there because it is simply better at seeing than a
-microcontroller — a real detector, phone-vs-hand/laptop discrimination,
-multi-frame averaging for accurate coordinates — and an old weak PC is
-cheap. Power is no special problem: the whole desk runs on electricity
-anyway (coil, camera, motors), a weak PC draws tens of watts, and
-charging itself is the big load.
+microcontroller — room for a real detector and multi-frame averaging
+for accurate coordinates — and an old weak PC is
+cheap. Power, stated honestly: Qi charging delivers only about
+5–15 W to the phone, while a weak PC draws tens of watts — so the PC,
+not the charging, is the big load, roughly 2–4× the energy that
+reaches the phone. And a PC that watches the camera all the time
+draws that day and night. Sleep/wake behaviour (when the PC may sleep,
+what wakes it, how fast it must react) is therefore part of the design
+still to be done, not a solved detail.
 
 The concept is inspired by the "AirPower" idea Apple explored and abandoned,
 and by HTX Studio's AirDesk build, which proved a moving-coil desk is
@@ -95,12 +99,29 @@ Full explanation: [docs/how-it-works.md](docs/how-it-works.md)
 | `docs/safety.md` | Heat, foreign objects, power, mechanical and camera-privacy rules |
 | `firmware/deskqi/deskqi.ino` | Simple ESP32 Arduino firmware draft (camera centre + light align + scan fallback) |
 | `simulation/simulate.py` | Simulator v3: camera + light align vs zone vs serpentine vs spiral |
+| _(no `pc/` path yet)_ | PC processing unit: design published this round; code + tests still local, unpublished |
 
-## This round's addition: simulator v3 (camera + sensor)
+## This round's addition: the PC processing unit (design)
+
+This round publishes the PC unit's design: the weak-PC brain that
+turns camera detections into OXY centre coordinates, decides when a
+fix is stable, and commands the ESP32 (`centre X Y CONF`, `scan`,
+`park`). Its code and host tests exist in the author's local copy and
+are **not published yet** — there is no `pc/` path in this repo this
+round, so a reader cannot inspect or run them; they arrive in a later
+round, one addition at a time.
+
+## Previous round: simulator v3 (camera + sensor)
 
 The simulator now models the hybrid: PC-computed camera centre
 coordinates (assumed 0.8 s capture+processing latency on the weak PC,
-10 mm centre error per axis) → drive straight
+10 mm centre error per axis). The 0.8 s is an **unmeasured, load-bearing
+assumption**: no detector or PC hardware is specified, and nothing has
+been timed. In the model it is a single lump added once, so every extra
+second of real latency adds a second to the camera strategy's times
+below — and a real detector needing several frames to tell a phone from
+a hand would spend more than one lump. Treat the camera column as
+conditional on that assumption, the same way the Qi probe dwell is → drive straight
 there → Qi confirm → light 4×4-probe alignment, with local-spiral and
 zone-search fallbacks. All strategies face the same 500 random phone
 positions (paired trials, seed 7, assumed 28 mm detection radius —
@@ -132,7 +153,7 @@ the camera sees the phone outline, not the receiver coil inside it.
 - [x] Concept, mechanical design, BOM, wiring plan, safety notes
 - [x] Simple firmware draft (homing, camera centre, light align, scan fallback, thermal cutoff, serial commands)
 - [x] Simulator v3 with camera + sensor hybrid
-- [x] PC processing unit design: weak-PC brain (OXY calibration, phone-picking, stability/move/park decisions, ESP32 serial commands) ← **this round**
+- [x] PC processing unit design: weak-PC brain (OXY calibration, phone-picking, stability/move/park decisions, ESP32 serial commands) ← **this round** (design only; code + tests still local)
 - [ ] Modular firmware core (types, config, camera fix, motion planner)
 - [ ] Search + alignment modules matching the simulator strategies
 - [ ] Safety monitors + calibration + serial CLI
@@ -158,7 +179,12 @@ Building or hardware-testing any of this is **not** on the roadmap.
   The PC is one more box beside the desk — an old weak one is the point
   (8 GB RAM is plenty) — and its detector model is bring-your-own: this
   project designs the decision logic around it, it does not ship a
-  trained model.
+  trained model. Telling the phone apart from a hand or a laptop is
+  therefore an **assumption carried in the detector's JSON detections**
+  (label + confidence + box), supplied by whatever detector the builder
+  plugs in — it is not something this project demonstrates. Likewise
+  the PC unit's host tests are local and unpublished this round, so a
+  reader cannot verify them yet.
 - Your phone must support Qi wireless charging. Many budget phones do not
   (for example the TECNO SPARK 30 5G is wired-only, 18 W USB-C). For those,
   add a thin **USB-C Qi receiver pad**: it plugs into the phone's USB-C port

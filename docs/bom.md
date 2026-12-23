@@ -24,12 +24,15 @@ or tested, and no hardware test is planned.
 | Wire, connectors, screws, heat-shrink | — | The usual drawer tax | $5–10 |
 | USB-C Qi receiver pad (only if your phone has no built-in Qi) | 1 | Thin pad that plugs into USB-C and hides inside the phone case; many budget phones (e.g. TECNO SPARK 30 5G) are wired-only and need this or the desk has nothing to charge. 5–10 W class, slower than wired | $3–8 |
 | USB camera above the desk | 1 | Sees the phone; frames go to the PC only, never stored or uploaded | $6–15 |
-| Weak PC as processing unit (old desktop/mini-PC, 8 GB RAM is plenty) | 1 | The desk's brain/server: runs the detector, computes OXY centre coordinates, commands the ESP32 over serial. Reuse an old PC — $0 if you already have one; tens of watts | $0–60 used |
+| Weak PC as processing unit (old desktop/mini-PC, 8 GB RAM is plenty) | 1 | The desk's brain/server: runs the detector, computes OXY centre coordinates, commands the ESP32 over serial. Reuse an old PC — $0 if you already have one; tens of watts, i.e. the desk's biggest electrical load (Qi delivers only ~5–15 W) | $0–60 used |
 | Camera mount (arm / shelf / ceiling) | 1 | Must see the whole charging area | $3–10 |
 | Optional: MPR121 capacitive touch board | 1 | Fallback phone-placement detection when the camera has no fix | $3–6 |
 | Optional: 40 mm 12 V fan | 1 | Cavity ventilation | $3–6 |
 
-**Small-design total: roughly $100–195** depending on rails, camera and sourcing.
+**Small-design total: roughly $100–195 if you reuse a PC you already
+own** (the $0 end of the PC row), depending on rails, camera and
+sourcing. **Buying the used PC adds up to $60, pushing the upper end
+to roughly $255.**
 
 ## Full desk (1200 × 600 mm)
 
@@ -39,7 +42,8 @@ Same electronics; changes are mechanical:
   extrusion-mounted MGN15), second Y motor slaved for racking resistance.
 - Thin inlay panel over the charging zone in an otherwise normal desktop.
 - Bigger PSU headroom is not needed (still one coil), but add the fan.
-- Expect **$180–320** in parts plus the desk itself.
+- Expect **$180–320** in parts plus the desk itself, again assuming a
+  reused PC; buying one adds up to $60 more.
 
 ## What NOT to buy
 

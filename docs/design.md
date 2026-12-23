@@ -92,10 +92,15 @@ sees the phone; the PC detects it, computes its centre in desk-plane
 point to the ESP32 firmware (`centre X Y CONF`, then `scan`); the carriage
 drives straight under the centre and the Qi receiver-detection signal
 confirms + light-aligns. A PC is used because it is simply better at
-seeing than a microcontroller — a real detector, phone-vs-hand/laptop
-discrimination, multi-frame averaging — while an old weak PC is cheap
-and draws tens of watts; the whole desk runs on electricity anyway
-(coil, camera, motors), and charging is the big load. Design constraints:
+seeing than a microcontroller — room for a real detector and
+multi-frame averaging — while an old weak PC is cheap. Two honest
+limits ride along: phone-vs-hand/laptop discrimination is assumed in
+the builder-supplied detector's JSON output, not demonstrated here;
+and power-wise the PC is the big load, not the charging — Qi delivers
+about 5–15 W to the phone while the PC draws tens of watts (roughly
+2–4× the energy reaching the phone), day and night if it always
+watches the camera. Sleep/wake behaviour still has to be designed.
+Design constraints:
 
 - The camera must see the whole charging area from above (ceiling, shelf,
   or a desk-mounted arm), with the desk plane calibrated into millimetre

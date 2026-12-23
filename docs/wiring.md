@@ -23,7 +23,7 @@ Defaults match the simple firmware draft. Change pins in one place
 | NTC thermistor | 32 | ADC1 pin; divider: 3.3 V — 10 kΩ — node — NTC — GND |
 | Status LED | 2 | Onboard LED on most devkits |
 | Trigger button | 0 | BOOT button works as manual trigger |
-| Camera | — | Separate unit above the desk; sends phone-centre coordinates (serial/UART or network), no image. In the simple draft, coordinates arrive as the `centre X Y` serial command |
+| Camera + weak PC | — | Camera plugs into the PC (USB); the PC processes frames locally and sends the ESP32 `centre X Y CONF` + `scan` over USB serial. No image reaches the ESP32 |
 
 ## Power tree
 
@@ -46,10 +46,14 @@ Rules that save boards:
 - Endstops on GPIO34/35 have **no internal pull-ups** — fit external 10 kΩ
   pull-ups to 3.3 V, switch contacts to GND, firmware reads LOW = triggered.
 
-## Camera link
+## Camera + PC link
 
-The camera is not wired to the ESP32's GPIO. It sits above the desk,
-processes frames locally, and sends only the phone centre in desk-plane
-(OXY) millimetre coordinates plus a confidence. The firmware rejects
-stale, low-confidence, or out-of-travel fixes and falls back to sensor
-search. No image crosses this link and nothing is stored.
+The camera is not wired to the ESP32 at all: it plugs into the weak PC
+(USB), which sits beside/under the desk as the processing unit. The PC
+processes frames locally, computes the phone centre in desk-plane
+(OXY) millimetre coordinates, and sends the ESP32 serial commands over
+USB: `centre X Y CONF`, then `scan`; `park` when the phone is lifted.
+The firmware rejects stale, low-confidence, or out-of-travel fixes and
+falls back to sensor search. No image crosses to the ESP32 and nothing
+is stored. The ESP32 can also be powered from the PC's USB while
+debugging.

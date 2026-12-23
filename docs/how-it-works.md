@@ -20,14 +20,20 @@ Searching for the phone by sweeping the coil and probing is slow — tens of
 seconds in simulation, worse if the Qi module's detection signal is slow to
 answer. So DeskQi does not search first. It looks:
 
-1. **Camera (coordinates).** A camera above the desk sees the phone and
-   computes its centre in desk-plane coordinates. The desk surface is a
-   numbered OXY plane (origin at the home corner, millimetres), so the
-   camera sends one point: "the phone centre is at (x, y)". Frames are
-   processed locally on the camera side; only the centre coordinates (plus
-   a confidence) are sent, and no image is stored.
-2. **Motors (drive straight there).** The carriage moves directly under
-   the reported centre. No scanning, no probing on the way.
+1. **Camera + PC (coordinates).** A camera above the desk sees the phone.
+   A weak PC (8 GB RAM is plenty) does all the processing and
+   decision-making, like a small server for the desk: it detects the
+   phone, tells it apart from a hand or a laptop, averages several
+   frames until the fix is stable, and computes the centre in desk-plane
+   coordinates. The desk surface is a numbered OXY plane (origin at the
+   home corner, millimetres), so the PC sends the ESP32 one point:
+   "the phone centre is at (x, y)" (`centre X Y CONF`, then `scan`).
+   Frames are processed locally on the PC; only the centre coordinates
+   (plus a confidence) cross to the ESP32, and no image is stored.
+2. **Motors (drive straight there).** The ESP32 drives the carriage
+   directly under the reported centre. No scanning, no probing on the
+   way. The PC ignores jitter while charging, re-drives only if the
+   phone clearly moved, and parks the carriage when the phone is lifted.
 3. **Sensor (confirm + light align).** The camera sees the phone's
    outline, not the receiver coil inside it, so its centre is an estimate.
    At the coordinates, the Qi module pings: if the receiver answers, the

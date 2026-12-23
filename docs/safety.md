@@ -44,9 +44,11 @@ is.
 
 ## Camera privacy
 
-- The camera above the desk processes frames **locally** and sends only
-  the phone centre coordinates and a confidence. No image is stored, and
-  no frame ever leaves the desk.
+- The camera above the desk feeds the weak PC beside it, which processes
+  frames **locally** and sends the ESP32 only the phone centre
+  coordinates and a confidence. No image is stored, and no frame ever
+  leaves the PC. The PC itself is an ordinary computer on your desk:
+  keep it patched and off the open internet like any other machine.
 - Point it at the desk surface only, keep its field of view as tight as
   the charging area allows, and give it a physical cover or a hard power
   switch. A camera over a desk is a trust decision, not just a sensor.

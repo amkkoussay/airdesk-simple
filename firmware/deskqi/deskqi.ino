@@ -1,18 +1,20 @@
 /*
  * DeskQi firmware — ESP32 (Arduino core), simple draft
  * -----------------------------------------------------
- * A Qi charging coil on an XY gantry under a desktop. Camera + sensor
- * hybrid: a camera above the desk sees the phone and sends its centre
- * coordinates in the desk plane (OXY, mm); the coil drives straight
+ * A Qi charging coil on an XY gantry under a desktop. Camera + PC +
+ * sensor hybrid: a camera above the desk sees the phone, a weak PC
+ * (8 GB RAM is plenty) does the processing/decisions and sends the
+ * phone centre coordinates in the desk plane (OXY, mm) over serial;
+ * the coil drives straight
  * under that centre, the Qi module's receiver-detection signal confirms
  * it, a light fine-tune settles the last millimetres, and charging runs
  * until the phone is lifted or the coil gets too hot. With no camera
  * fix, the coil falls back to scanning the surface with the Qi signal.
  *
  * Status: design + simulation only. Not built, not tested on hardware,
- * and no hardware test is planned (see README). The camera itself is a
- * separate unit that processes frames locally and sends coordinates
- * only; here those coordinates arrive over serial (`centre X Y`).
+ * and no hardware test is planned (see README). The camera feeds the
+ * PC, which processes frames locally and sends coordinates only; here
+ * those coordinates arrive over serial (`centre X Y`).
  *
  * Serial commands (115200 baud):
  *   home            home both axes

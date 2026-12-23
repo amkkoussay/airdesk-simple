@@ -18,12 +18,13 @@ DeskQi overall   ██████░░░░░░░░░░░░░░  3
 | --- | --- |
 | 1. Concept, mechanical design, BOM, wiring, safety notes | ✅ Published |
 | 2. Simple ESP32 firmware draft (homing, camera centre, light align, scan fallback, thermal cutoff) | ✅ Published |
-| 3. Simulator v3 — camera + sensor hybrid vs sensor search | ✅ Published (this round) |
-| 4. Modular firmware (camera, motion, search, alignment, safety, calibration, CLI) | ⏳ Next additions |
-| 5. Host test suite for the firmware logic | ⏳ Planned |
-| 6. Camera centre-estimation design (desk-plane calibration, privacy) | ⏳ Planned |
-| 7. Concept renders | ⏳ Planned |
-| 8. Full-size desk design | ⏳ Planned |
+| 3. Simulator v3 — camera + sensor hybrid vs sensor search | ✅ Published |
+| 4. PC processing unit design (weak PC brain: OXY coordinates, decisions, ESP32 commands) | ✅ Published (this round, design) |
+| 5. Modular firmware (camera, motion, search, alignment, safety, calibration, CLI) | ⏳ Next additions |
+| 6. Host test suite for the firmware logic | ⏳ Planned |
+| 7. Camera centre-estimation design (desk-plane calibration, privacy) | ⏳ Planned |
+| 8. Concept renders | ⏳ Planned |
+| 9. Full-size desk design | ⏳ Planned |
 
 No stage builds or tests hardware: that is a deliberate, stated limit of
 this project, not a step that is coming later.
@@ -36,17 +37,25 @@ under the desktop on a two-axis (XY) gantry**. You drop your phone anywhere
 on the desk, the desk finds it, slides the coil underneath it, and charging
 starts — no pad, no alignment, no cable.
 
-**How it finds the phone — camera + sensor hybrid.** A camera above the
-desk sees the phone and computes its centre in desk-plane coordinates
-(the desk is a numbered OXY plane, in millimetres). The motors drive the
-coil straight to those coordinates, so it ends up exactly under the
-phone's centre. Then the sensor half takes over: the Qi module's
-receiver-detection signal confirms a receiver is really there and a light
-fine-tune settles the last few millimetres — the camera sees the phone's
-outline, not the receiver coil inside it, so the Qi signal gets the final
-say. If the camera fix is wrong or missing, the desk falls back to
-searching with the Qi signal (capacitive-zone prioritised, then a full
-surface scan).
+**How it finds the phone — camera + PC + sensor hybrid.** A camera above
+the desk sees the phone. A weak PC (8 GB RAM is plenty) does all the
+processing and decision-making, like a small server for the desk: it
+detects the phone, computes its centre in desk-plane coordinates (the
+desk is a numbered OXY plane, in millimetres), and commands the ESP32
+over serial. The motors drive the coil straight to those coordinates,
+so it ends up exactly under the phone's centre. Then the sensor half
+takes over: the Qi module's receiver-detection signal confirms a
+receiver is really there and a light fine-tune settles the last few
+millimetres — the camera sees the phone's outline, not the receiver
+coil inside it, so the Qi signal gets the final say. If the camera fix
+is wrong or missing, the desk falls back to searching with the Qi
+signal (capacitive-zone prioritised, then a full surface scan).
+The PC is there because it is simply better at seeing than a
+microcontroller — a real detector, phone-vs-hand/laptop discrimination,
+multi-frame averaging for accurate coordinates — and an old weak PC is
+cheap. Power is no special problem: the whole desk runs on electricity
+anyway (coil, camera, motors), a weak PC draws tens of watts, and
+charging itself is the big load.
 
 The concept is inspired by the "AirPower" idea Apple explored and abandoned,
 and by HTX Studio's AirDesk build, which proved a moving-coil desk is
@@ -54,12 +63,16 @@ possible. DeskQi is an open, documented take on that idea.
 
 ## How it works (30 seconds)
 
-1. **See** — the camera above the desk detects the phone and computes its
-   centre coordinates (x, y) in the desk plane. Frames are processed
-   locally on the camera side; only the centre coordinates are sent, no
-   image is stored.
-2. **Drive** — the ESP32 drives two stepper motors that move the Qi coil
-   carriage directly under the reported centre. No scanning.
+1. **See** — the camera above the desk sees the phone; the weak PC
+   detects it, computes its centre coordinates (x, y) in the desk plane,
+   and waits until the fix is stable. Frames are processed locally on
+   the PC; only the centre coordinates are sent to the ESP32, no image
+   is stored.
+2. **Drive** — the PC commands the ESP32 (`centre X Y CONF`, `scan`),
+   which drives two stepper motors that move the Qi coil carriage
+   directly under the reported centre. No scanning. The PC ignores
+   jitter while charging, re-drives only if the phone clearly moved,
+   and parks the carriage when the phone is lifted.
 3. **Confirm + light-align** — the Qi module pings; when the phone's
    receiver answers, the carriage probes a small 4×4 grid around the
    centre and settles on the strongest coupling. If nothing answers, it
@@ -85,8 +98,9 @@ Full explanation: [docs/how-it-works.md](docs/how-it-works.md)
 
 ## This round's addition: simulator v3 (camera + sensor)
 
-The simulator now models the hybrid: camera centre coordinates (assumed
-0.8 s capture latency, 10 mm centre error per axis) → drive straight
+The simulator now models the hybrid: PC-computed camera centre
+coordinates (assumed 0.8 s capture+processing latency on the weak PC,
+10 mm centre error per axis) → drive straight
 there → Qi confirm → light 4×4-probe alignment, with local-spiral and
 zone-search fallbacks. All strategies face the same 500 random phone
 positions (paired trials, seed 7, assumed 28 mm detection radius —
@@ -117,7 +131,8 @@ the camera sees the phone outline, not the receiver coil inside it.
 
 - [x] Concept, mechanical design, BOM, wiring plan, safety notes
 - [x] Simple firmware draft (homing, camera centre, light align, scan fallback, thermal cutoff, serial commands)
-- [x] Simulator v3 with camera + sensor hybrid ← **this round**
+- [x] Simulator v3 with camera + sensor hybrid
+- [x] PC processing unit design: weak-PC brain (OXY calibration, phone-picking, stability/move/park decisions, ESP32 serial commands) ← **this round**
 - [ ] Modular firmware core (types, config, camera fix, motion planner)
 - [ ] Search + alignment modules matching the simulator strategies
 - [ ] Safety monitors + calibration + serial CLI
@@ -138,8 +153,12 @@ Building or hardware-testing any of this is **not** on the roadmap.
   outline, not the receiver coil inside it — centre error is the main
   accuracy limit, which is why the Qi signal confirms and light-aligns.
   A hand or laptop covering the phone means no fix and a sensor-search
-  fallback. Frames are processed locally and only coordinates are sent;
-  see [docs/safety.md](docs/safety.md) for the privacy rules.
+  fallback. Frames are processed locally on the PC and only coordinates
+  are sent; see [docs/safety.md](docs/safety.md) for the privacy rules.
+  The PC is one more box beside the desk — an old weak one is the point
+  (8 GB RAM is plenty) — and its detector model is bring-your-own: this
+  project designs the decision logic around it, it does not ship a
+  trained model.
 - Your phone must support Qi wireless charging. Many budget phones do not
   (for example the TECNO SPARK 30 5G is wired-only, 18 W USB-C). For those,
   add a thin **USB-C Qi receiver pad**: it plugs into the phone's USB-C port

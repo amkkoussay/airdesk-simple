@@ -23,7 +23,8 @@ or tested, and no hardware test is planned.
 | Cable chain 10×15 mm | 1 m | X-axis cable management | $4–8 |
 | Wire, connectors, screws, heat-shrink | — | The usual drawer tax | $5–10 |
 | USB-C Qi receiver pad (only if your phone has no built-in Qi) | 1 | Thin pad that plugs into USB-C and hides inside the phone case; many budget phones (e.g. TECNO SPARK 30 5G) are wired-only and need this or the desk has nothing to charge. 5–10 W class, slower than wired | $3–8 |
-| Camera module above the desk (e.g. ESP32-CAM class or USB camera + local processing) | 1 | Sees the phone, sends centre coordinates only; frames processed locally, never stored | $6–15 |
+| USB camera above the desk | 1 | Sees the phone; frames go to the PC only, never stored or uploaded | $6–15 |
+| Weak PC as processing unit (old desktop/mini-PC, 8 GB RAM is plenty) | 1 | The desk's brain/server: runs the detector, computes OXY centre coordinates, commands the ESP32 over serial. Reuse an old PC — $0 if you already have one; tens of watts | $0–60 used |
 | Camera mount (arm / shelf / ceiling) | 1 | Must see the whole charging area | $3–10 |
 | Optional: MPR121 capacitive touch board | 1 | Fallback phone-placement detection when the camera has no fix | $3–6 |
 | Optional: 40 mm 12 V fan | 1 | Cavity ventilation | $3–6 |
@@ -45,6 +46,6 @@ Same electronics; changes are mechanical:
 - Qi modules with no accessible status/detection signal — the sensor
   half of the hybrid is blind without it.
 - Cloud cameras or anything that uploads frames: coordinates only,
-  processed locally.
+  processed locally on the PC.
 - Metal desktop panels or metal-flake finishes over the charging zone.
 - Oversized motors (NEMA 23): heavier carriage, more noise, no benefit.

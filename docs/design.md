@@ -14,7 +14,7 @@ Two sizes are documented:
 | Purpose | Design + simulation reference size | Real desk |
 | Gantry | 2 rails + 1 cross rail | Same, longer rails, 2 X motors |
 | Desktop | 5 mm acrylic or plywood sheet | Thin top panel over a hollow frame |
-| Camera | Above the surface, sees the whole charging area | Same, wider field of view |
+| Camera + PC | Camera above the surface sees the whole charging area; weak PC (8 GB RAM) beside the desk does all processing/commands | Same, wider field of view |
 
 > Design + simulation only: not built, not tested on hardware, and no
 > hardware test is planned. Sizes below are design parameters, not a
@@ -85,16 +85,23 @@ the desk still looks and feels solid.
 
 ## Locating the phone: camera + sensor
 
-Primary locator is a **camera above the desk**. It sees the phone, computes
-its centre in desk-plane (OXY) coordinates, and sends that one point to the
-firmware; the carriage drives straight under the centre and the Qi
-receiver-detection signal confirms + light-aligns. Design constraints:
+Primary locator is a **camera above the desk plus a weak PC** (8 GB RAM
+is plenty) acting as the desk's processing unit / small server. The camera
+sees the phone; the PC detects it, computes its centre in desk-plane
+(OXY) coordinates, decides when the fix is stable, and sends that one
+point to the ESP32 firmware (`centre X Y CONF`, then `scan`); the carriage
+drives straight under the centre and the Qi receiver-detection signal
+confirms + light-aligns. A PC is used because it is simply better at
+seeing than a microcontroller — a real detector, phone-vs-hand/laptop
+discrimination, multi-frame averaging — while an old weak PC is cheap
+and draws tens of watts; the whole desk runs on electricity anyway
+(coil, camera, motors), and charging is the big load. Design constraints:
 
 - The camera must see the whole charging area from above (ceiling, shelf,
   or a desk-mounted arm), with the desk plane calibrated into millimetre
   coordinates. A hand, laptop, or book covering the phone means no fix.
-- Frames are processed locally on the camera side; only centre coordinates
-  and a confidence are sent. No image is stored (see safety.md).
+- Frames are processed locally on the PC; only centre coordinates and a
+  confidence are sent to the ESP32. No image is stored (see safety.md).
 - The camera sees the phone outline, not the receiver coil inside it, so
   its centre carries error — that is why the Qi signal still confirms.
 
